@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Launch Radar: pre-token protocols by implied value</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="dot"></span><h1>Launch Radar</h1><span id="asof" class="muted"></span></div>
+  <nav id="tabs">
+    <button data-tab="board" class="on">Board</button>
+    <button data-tab="model">Value model</button>
+    <button data-tab="live">Live tokens</button>
+  </nav>
+</header>
+<section id="stats" class="stats"></section>
+<section id="filters" class="filters">
+  <input id="q" type="search" placeholder="Search name or slug" aria-label="Search">
+  <select id="cat" aria-label="Category"></select>
+  <select id="chain" aria-label="Chain"></select>
+  <select id="tvl" aria-label="Minimum TVL">
+    <option value="0">Any TVL</option><option value="10000000">TVL &ge; $10M</option>
+    <option value="50000000">TVL &ge; $50M</option><option value="250000000">TVL &ge; $250M</option>
+  </select>
+  <select id="age" aria-label="Months with no token">
+    <option value="">Any age</option><option value="0-6">&lt; 6 months</option>
+    <option value="6-30">6&ndash;30 months (launch window)</option><option value="30-999">&gt; 30 months</option>
+  </select>
+  <label class="chk"><input id="watch" type="checkbox"> Watchlist only</label>
+  <label class="chk"><input id="grow" type="checkbox"> Growing (7d &gt; 0)</label>
+  <span id="count" class="muted"></span>
+</section>
+<main id="view"></main>
+<aside id="detail" hidden></aside>
+<script src="../data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
