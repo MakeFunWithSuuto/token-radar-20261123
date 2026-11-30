@@ -3,38 +3,84 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Launch Radar: pre-token protocols by implied value</title>
+<title>Launch Radar — Pre-Token Valuation &amp; Farm Economics</title>
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
 <header class="top">
-  <div class="brand"><span class="dot"></span><h1>Launch Radar</h1><span id="asof" class="muted"></span></div>
-  <nav id="tabs">
+  <div class="brand">
+    <h1>Launch Radar</h1>
+    <p class="lede">Expected token value (<em>If it launches &times; Token odds</em>) and after-cost farming returns across every protocol that records no token.</p>
+  </div>
+  <nav id="tabs" aria-label="Views">
     <button data-tab="board" class="on">Board</button>
-    <button data-tab="model">Value model</button>
-    <button data-tab="live">Live tokens</button>
+    <button data-tab="model">Model &amp; Ablation</button>
+    <button data-tab="live">Live Benchmarks</button>
+    <button data-tab="aside">Set Aside</button>
   </nav>
 </header>
-<section id="stats" class="stats"></section>
-<section id="filters" class="filters">
-  <input id="q" type="search" placeholder="Search name or slug" aria-label="Search">
-  <select id="cat" aria-label="Category"></select>
-  <select id="chain" aria-label="Chain"></select>
-  <select id="tvl" aria-label="Minimum TVL">
-    <option value="0">Any TVL</option><option value="10000000">TVL &ge; $10M</option>
-    <option value="50000000">TVL &ge; $50M</option><option value="250000000">TVL &ge; $250M</option>
-  </select>
-  <select id="age" aria-label="Months with no token">
-    <option value="">Any age</option><option value="0-6">&lt; 6 months</option>
-    <option value="6-30">6&ndash;30 months (launch window)</option><option value="30-999">&gt; 30 months</option>
-  </select>
-  <label class="chk"><input id="watch" type="checkbox"> Watchlist only</label>
-  <label class="chk"><input id="grow" type="checkbox"> Growing (7d &gt; 0)</label>
-  <span id="count" class="muted"></span>
+<div id="verify" class="vbar" aria-label="Self-verification"></div>
+
+<section id="hero" class="hero"></section>
+
+<section id="controls" class="controls">
+  <div class="ctrl-bar">
+    <div id="vfilter" class="seg" role="group" aria-label="Verdict filter">
+      <button data-v="" class="on">All</button>
+      <button data-v="FARM">FARM</button>
+      <button data-v="THIN">THIN</button>
+      <button data-v="SKIP">SKIP</button>
+    </div>
+    <input id="q" type="search" placeholder="Search protocol..." aria-label="Search">
+    <select id="cat" aria-label="Category"></select>
+    <select id="chain" aria-label="Chain"></select>
+    <select id="tvl" aria-label="Minimum TVL">
+      <option value="0">Any TVL</option>
+      <option value="10000000">TVL &ge; $10M</option>
+      <option value="50000000">TVL &ge; $50M</option>
+      <option value="250000000">TVL &ge; $250M</option>
+    </select>
+    <select id="age" aria-label="Months with no token recorded">
+      <option value="">Any age</option>
+      <option value="0-6">&lt; 6 mo</option>
+      <option value="6-30">6&ndash;30 mo</option>
+      <option value="30-999">&gt; 30 mo</option>
+    </select>
+    <label class="chk"><input id="watch" type="checkbox"> Watchlist</label>
+    <label class="chk"><input id="grow" type="checkbox"> 7d &gt; 0</label>
+    <div class="spacer"></div>
+    <button id="sim-btn" class="btn sim-pill" aria-expanded="false"></button>
+    <button id="exp-csv" class="btn">CSV</button>
+    <button id="exp-json" class="btn">JSON</button>
+  </div>
+  <div id="sim-panel" class="sim-panel" hidden>
+    <label class="sl-fld">Sizing
+      <select id="cap" aria-label="Capital sizing mode">
+        <option value="tvl" selected>0.02% TVL ($2.5k–$50k)</option>
+        <option value="1000">Fixed $1,000</option>
+        <option value="5000">Fixed $5,000</option>
+        <option value="25000">Fixed $25,000</option>
+      </select>
+    </label>
+    <label class="sl-fld">Drop Pool <b id="drop-v">7%</b><input id="drop" type="range" min="0.03" max="0.15" step="0.01" value="0.07"></label>
+    <label class="sl-fld">Horizon <b id="hor-v">12w</b><input id="hor" type="range" min="4" max="24" step="2" value="12"></label>
+    <label class="sl-fld">T-bill Hurdle
+      <select id="opp" aria-label="Net opportunity spread">
+        <option value="0">0% (yield-neutral)</option>
+        <option value="0.015" selected>1.5% (net spread)</option>
+        <option value="0.04">4.0% (full T-bill)</option>
+      </select>
+    </label>
+  </div>
 </section>
+
+<section id="active-bar" class="active-bar" hidden></section>
 <main id="view"></main>
-<aside id="detail" hidden></aside>
+<div id="backdrop" class="backdrop" hidden></div>
+<aside id="detail" hidden aria-label="Protocol detail"></aside>
+
 <script src="../data.js"></script>
+<script src="model.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

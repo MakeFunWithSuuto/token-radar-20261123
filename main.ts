@@ -32,7 +32,10 @@ const issue = boardIssue(board, snapshot);
 if (issue) fail(`board refused: ${issue}`);
 
 mkdirSync(out, { recursive: true });
-writeFileSync(join(out, 'board.json'), `${JSON.stringify({ model: 'radar-cat-mult-1', rows: board })}\n`);
+writeFileSync(
+  join(out, 'board.json'),
+  `${JSON.stringify({ model: 'radar-huber-logit-3', fit: radar.fit, logit: radar.logit, cv: radar.cv, verify: radar.verify, rows: board })}\n`,
+);
 writeFileSync(join(out, 'data.js'), dataScript(radar));
 
 function copyDir(from: string, to: string): string[] {
