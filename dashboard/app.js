@@ -121,8 +121,12 @@
       '<button class="vbox thin" data-qv="THIN"><span>THIN</span><b>' + cT + '</b></button>' +
       '<button class="vbox skip" data-qv="SKIP"><span>SKIP</span><b>' + cS + '</b></button></div>' +
       '<div class="acct-bar"><i class="c-live" style="width:' + wPct(liveTot) + '"></i><i class="c-watch" style="width:' + wPct(a.ranked_watch) + '"></i><i class="c-disc" style="width:' + wPct(a.ranked_discovery) + '"></i><i class="c-excl" style="width:' + wPct(a.excluded_derived) + '"></i></div>' +
-      '<div class="acct-meta">Live <b>' + liveTot + '</b> &middot; Watch <b>' + a.ranked_watch + '/' + R.verify.watchlist_total + '</b> &middot; Sub <b>' + a.ranked_discovery + '</b> &middot; Aside <b>' + a.excluded_derived + '</b> (LST ' + e.lst + ', br ' + e.bridge + ', CEX ' + e.cex + ')' +
-      '</div></div>';
+      '<div class="acct-leg">' +
+      '<span><i class="c-live"></i>Token trades <b>' + liveTot + '</b></span>' +
+      '<span><i class="c-watch"></i>Watchlist, ranked <b>' + a.ranked_watch + '/' + R.verify.watchlist_total + '</b></span>' +
+      '<span><i class="c-disc"></i>Below floor, ranked <b>' + a.ranked_discovery + '</b></span>' +
+      '<span class="full"><i class="c-excl"></i>Set aside as derived <b>' + a.excluded_derived + '</b> <em>LST ' + e.lst + ' &middot; bridge ' + e.bridge + ' &middot; CEX ' + e.cex + ' &middot; name ' + e.wrapped_name + '</em></span>' +
+      '</div><div class="acct-meta">' + tot + ' = ' + liveTot + ' + ' + a.ranked_watch + ' + ' + a.ranked_discovery + ' + ' + a.excluded_derived + ' protocols in the snapshot</div></div>';
   }
 
   /** Inline SVG scatter of log10(TVL) vs log10(Mcap) with Huber fit curve & P25-P75 band. */
