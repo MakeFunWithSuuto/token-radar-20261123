@@ -7,7 +7,8 @@
 //      Base = exp(alpha + beta * ln(TVL) + catEffect(cat))
 //        - alpha, beta  Huber-IRLS power-law fitted on clean non-derived live-token protocols.
 //        - catEffect    Empirical-Bayes category median residual: (n_c / (n_c + SHRINK)) * med_c.
-//      Adjusted by bounded 7d TVL growth momentum and tokenless launch-window factor.
+//      Candidate terms (category, 7d growth, months with no token, chain count) enter only if adding
+//      each one, in that order, leaves both held-out errors (LOO and walk-forward) no worse.
 //
 //   2. launchOdds(p)   Empirical probability a protocol has/issues a token:
 //      L2-regularized logistic regression on all 444 non-derived snapshot protocols using
@@ -36,7 +37,7 @@ export interface Snapshot {
 }
 
 export const PARAMS = {
-  shrink: 6,
+  shrink: 30,
   huber_delta: 1.35,
   odds_cat_shrink: 12,
   cat_log_min: -1.6,
@@ -44,6 +45,7 @@ export const PARAMS = {
   growth_lo: -50,
   growth_hi: 100,
   growth_exp: 0.35,
+  chain_exp: 0.15,
   ramp_months: 18,
   unknown_months: 12,
   airdrop_share: 0.07,
@@ -99,7 +101,7 @@ export interface RadarRow {
   v25: number;
   v75: number;
   base: number;
-  f: [number, number, number]; // [catMult, growthFactor, tokenlessFactor]
+  f: [number, number, number, number]; // [catMult, growthFactor, tokenlessFactor, chainFactor], 1 when the term was dropped
   cn: number;
   home: string;
   act_short: string;
@@ -113,7 +115,24 @@ export interface RadarRow {
   plan: Step[];
 }
 
+/** Which candidate value terms passed the held-out stepwise test (validateModel). */
+export interface Terms {
+  cat: boolean;
+  g: boolean;
+  age: boolean;
+  chains: boolean;
+}
+export const NO_TERMS: Terms = { cat: false, g: false, age: false, chains: false };
+const TERM_ORDER: { k: keyof Terms; name: string }[] = [
+  { k: 'cat', name: '+ category (EB shrunk)' },
+  { k: 'g', name: '+ 7d growth g(7d)^0.35' },
+  { k: 'age', name: '+ months with no token (ramp)' },
+  { k: 'chains', name: '+ chain count (chains^0.15)' },
+];
+
 export interface FitParams {
+  terms: Terms;
+  asOf: string;
   alpha: number;
   beta: number;
   catEff: Map<string, { eff: number; rawMed: number; mult: number; n: number }>;
@@ -141,6 +160,7 @@ export interface AblationRow {
   loo_med: number;
   wf_med: number;
   note: string;
+  kept: boolean;
 }
 
 const DAY = 86_400_000;
@@ -230,22 +250,37 @@ export function growthFactor(change: number | null): number {
   return r3((1 + g / 100) ** PARAMS.growth_exp);
 }
 
-/** Huber-IRLS power-law regression + Empirical-Bayes category median shrinkage. */
-export function fitHuberPowerLaw(train: Protocol[], shrink = PARAMS.shrink, useCat = true): FitParams {
+export function chainFactor(chains: number): number {
+  return r3((1 + Math.max(1, chains)) ** PARAMS.chain_exp / 2 ** PARAMS.chain_exp);
+}
+
+/** Log of the kept non-fitted factors (7d growth, months with no token, chains) for one protocol. */
+function priorLog(p: Protocol, t: Terms, asOf: string): number {
+  let z = 0;
+  if (t.g) z += Math.log(growthFactor(p.change_7d));
+  if (t.age) z += Math.log(tokenlessFactor(tokenlessMonths(p, asOf)));
+  if (t.chains) z += Math.log(chainFactor(p.chains.length));
+  return z;
+}
+
+/** Huber-IRLS power-law regression on ln(mcap) minus the kept factors, + Empirical-Bayes category shrinkage. */
+export function fitHuberPowerLaw(train: Protocol[], terms: Terms, asOf: string, shrink = PARAMS.shrink): FitParams {
   const n = train.length;
+  const useCat = terms.cat;
+  const yOf = (p: Protocol) => Math.log(p.mcap_usd!) - priorLog(p, terms, asOf);
   const w = new Array<number>(n).fill(1);
   let alpha = 7, beta = 0.5;
   for (let it = 0; it < 16; it++) {
     let sw = 0, sx = 0, sy = 0, sxx = 0, sxy = 0;
     for (let i = 0; i < n; i++) {
-      const wi = w[i]!, x = Math.log(train[i]!.tvl_usd), y = Math.log(train[i]!.mcap_usd!);
+      const wi = w[i]!, x = Math.log(train[i]!.tvl_usd), y = yOf(train[i]!);
       sw += wi; sx += wi * x; sy += wi * y; sxx += wi * x * x; sxy += wi * x * y;
     }
     const mx = sx / sw, my = sy / sw;
     beta = (sxy - sw * mx * my) / (sxx - sw * mx * mx + 1e-9);
     alpha = my - beta * mx;
     for (let i = 0; i < n; i++) {
-      const r = Math.abs(Math.log(train[i]!.mcap_usd!) - (alpha + beta * Math.log(train[i]!.tvl_usd)));
+      const r = Math.abs(yOf(train[i]!) - (alpha + beta * Math.log(train[i]!.tvl_usd)));
       w[i] = r <= PARAMS.huber_delta ? 1 : PARAMS.huber_delta / r;
     }
   }
@@ -254,7 +289,7 @@ export function fitHuberPowerLaw(train: Protocol[], shrink = PARAMS.shrink, useC
   if (useCat) {
     const catRes = new Map<string, number[]>();
     for (const p of train) {
-      const res = Math.log(p.mcap_usd!) - (alpha + beta * Math.log(p.tvl_usd));
+      const res = yOf(p) - (alpha + beta * Math.log(p.tvl_usd));
       const c = p.category ?? 'Other';
       const arr = catRes.get(c);
       if (arr) arr.push(res); else catRes.set(c, [res]);
@@ -268,12 +303,14 @@ export function fitHuberPowerLaw(train: Protocol[], shrink = PARAMS.shrink, useC
 
   const postRes = train.map((p) => {
     const ce = catEff.get(p.category ?? 'Other')?.eff ?? 0;
-    return Math.log(p.mcap_usd!) - (alpha + beta * Math.log(p.tvl_usd) + ce);
+    return yOf(p) - (alpha + beta * Math.log(p.tvl_usd) + ce);
   });
   // Finite-sample conformal degrees-of-freedom inflation for calibrated out-of-sample intervals
   const dfInfl = Math.sqrt((n + 1) / Math.max(1, n - Math.min(n - 2, 2 + catEff.size * 0.45)));
 
   return {
+    terms,
+    asOf,
     alpha,
     beta,
     catEff,
@@ -287,7 +324,7 @@ export function fitHuberPowerLaw(train: Protocol[], shrink = PARAMS.shrink, useC
 
 function predictLog(fit: FitParams, p: Protocol): number {
   const ce = fit.catEff.get(p.category ?? 'Other')?.eff ?? 0;
-  return fit.alpha + fit.beta * Math.log(p.tvl_usd) + ce;
+  return fit.alpha + fit.beta * Math.log(p.tvl_usd) + ce + priorLog(p, fit.terms, fit.asOf);
 }
 
 /** Empirical L2-regularized logistic model for launchOdds(p) with EB category log-odds. */
@@ -398,14 +435,43 @@ export function launchOdds(p: Protocol, logit: LogitModel, asOf: string): number
 }
 
 /** Out-of-sample LOO-CV, Expanding Walk-Forward, Bootstrap SE, Placebo Control, and Ablation. */
-export function validateModel(cleanLive: Protocol[]) {
-  // 1. LOO-CV
+export function validateModel(cleanLive: Protocol[], asOf: string) {
+  const dated = cleanLive.filter((p) => p.listed_at !== null).sort((a, b) => a.listed_at!.localeCompare(b.listed_at!) || a.slug.localeCompare(b.slug));
+  const minTrain = Math.min(30, Math.floor(dated.length * 0.5));
+
+  // 0. Stepwise term selection. Each candidate is added to the terms kept so far and stays only if the
+  //    median held-out error is no worse on BOTH tests: leave-one-out and walk-forward (train on older listings).
+  const heldOut = (t: Terms) => {
+    const lo: number[] = [], wf: number[] = [];
+    for (let i = 0; i < cleanLive.length; i++) {
+      const te = cleanLive[i]!;
+      lo.push(Math.abs(Math.log(te.mcap_usd!) - predictLog(fitHuberPowerLaw(cleanLive.filter((_, j) => j !== i), t, asOf), te)));
+    }
+    for (let i = minTrain; i < dated.length; i++) {
+      const te = dated[i]!;
+      wf.push(Math.abs(Math.log(te.mcap_usd!) - predictLog(fitHuberPowerLaw(dated.slice(0, i), t, asOf), te)));
+    }
+    return { loo: r2(Math.exp(quantile(lo, 0.5))), wf: r2(Math.exp(quantile(wf, 0.5))) };
+  };
+  let terms: Terms = { ...NO_TERMS };
+  let cur = heldOut(terms);
+  const ablation: AblationRow[] = [{ name: 'TVL power law (TVL^\u03b2) alone', loo_med: cur.loo, wf_med: cur.wf, note: 'Base', kept: true }];
+  for (const cand of TERM_ORDER) {
+    const next = { ...terms, [cand.k]: true };
+    const sc = heldOut(next);
+    const kept = sc.loo <= cur.loo && sc.wf <= cur.wf;
+    const worse = [sc.loo > cur.loo ? 'LOO' : '', sc.wf > cur.wf ? 'walk-fwd' : ''].filter(Boolean).join(' + ');
+    ablation.push({ name: cand.name, loo_med: sc.loo, wf_med: sc.wf, note: kept ? 'Kept' : `Dropped: ${worse} worse`, kept });
+    if (kept) { terms = next; cur = sc; }
+  }
+
+  // 1. LOO-CV of the selected model
   const errs: number[] = [], absErrs: number[] = [], preds: number[] = [], actuals: number[] = [];
   let in50 = 0, in80 = 0;
   for (let i = 0; i < cleanLive.length; i++) {
     const tr = cleanLive.filter((_, j) => j !== i);
     const te = cleanLive[i]!;
-    const f = fitHuberPowerLaw(tr, PARAMS.shrink, true);
+    const f = fitHuberPowerLaw(tr, terms, asOf);
     const pr = predictLog(f, te);
     const ac = Math.log(te.mcap_usd!);
     errs.push(ac - pr);
@@ -427,12 +493,10 @@ export function validateModel(cleanLive: Protocol[]) {
   };
 
   // 2. Expanding Walk-Forward CV (chronological by listed_at)
-  const dated = cleanLive.filter((p) => p.listed_at !== null).sort((a, b) => a.listed_at!.localeCompare(b.listed_at!) || a.slug.localeCompare(b.slug));
-  const minTrain = Math.min(30, Math.floor(dated.length * 0.5));
   const wfErrs: number[] = [], wfAbs: number[] = [], wfPreds: number[] = [], wfAct: number[] = [];
   let wfIn50 = 0, wfIn80 = 0;
   for (let i = minTrain; i < dated.length; i++) {
-    const f = fitHuberPowerLaw(dated.slice(0, i), PARAMS.shrink, true);
+    const f = fitHuberPowerLaw(dated.slice(0, i), terms, asOf);
     const te = dated[i]!;
     const pr = predictLog(f, te);
     const ac = Math.log(te.mcap_usd!);
@@ -476,7 +540,7 @@ export function validateModel(cleanLive: Protocol[]) {
   for (let b = 0; b < 120; b++) {
     const sample: Protocol[] = [];
     for (let i = 0; i < cleanLive.length; i++) sample.push(cleanLive[Math.floor(rng() * cleanLive.length)]!);
-    betas.push(fitHuberPowerLaw(sample, PARAMS.shrink, false).beta);
+    betas.push(fitHuberPowerLaw(sample, NO_TERMS, asOf).beta);
   }
   const meanB = betas.reduce((s, v) => s + v, 0) / betas.length;
   const beta_se = r3(Math.sqrt(betas.reduce((s, v) => s + (v - meanB) ** 2, 0) / betas.length));
@@ -491,29 +555,12 @@ export function validateModel(cleanLive: Protocol[]) {
   const shuffled = cleanLive.map((p, i) => ({ ...p, mcap_usd: mcaps[i]! }));
   const shAbs: number[] = [];
   for (let i = 0; i < shuffled.length; i++) {
-    const f = fitHuberPowerLaw(shuffled.filter((_, j) => j !== i), PARAMS.shrink, true);
+    const f = fitHuberPowerLaw(shuffled.filter((_, j) => j !== i), terms, asOf);
     shAbs.push(Math.abs(Math.log(shuffled[i]!.mcap_usd!) - predictLog(f, shuffled[i]!)));
   }
   const placebo_med_err = r2(Math.exp(quantile(shAbs, 0.5)));
 
-  // 6. Stepwise Feature Ablation
-  const tvlLooAbs: number[] = [], tvlWfAbs: number[] = [];
-  for (let i = 0; i < cleanLive.length; i++) {
-    const f = fitHuberPowerLaw(cleanLive.filter((_, j) => j !== i), PARAMS.shrink, false);
-    tvlLooAbs.push(Math.abs(Math.log(cleanLive[i]!.mcap_usd!) - predictLog(f, cleanLive[i]!)));
-  }
-  for (let i = minTrain; i < dated.length; i++) {
-    const f = fitHuberPowerLaw(dated.slice(0, i), PARAMS.shrink, false);
-    tvlWfAbs.push(Math.abs(Math.log(dated[i]!.mcap_usd!) - predictLog(f, dated[i]!)));
-  }
-  const ablation: AblationRow[] = [
-    { name: 'Negative control (shuffled target)', loo_med: placebo_med_err, wf_med: placebo_med_err, note: 'Placebo' },
-    { name: 'Naive linear (TVL × med ratio)', loo_med: naive.med_mult_err, wf_med: naive.wf_med_err, note: 'Baseline' },
-    { name: 'Huber power-law (TVL^β)', loo_med: r2(Math.exp(quantile(tvlLooAbs, 0.5))), wf_med: r2(Math.exp(quantile(tvlWfAbs, 0.5))), note: 'Kept' },
-    { name: '+ EB Category shrinkage (λ=6)', loo_med: loo.med_mult_err, wf_med: walk_fwd.med_mult_err, note: 'Kept (Final)' },
-  ];
-
-  return { loo, walk_fwd, naive, beta_se, sign_hold_pct, placebo_med_err, ablation, loo_q25: looQ25, loo_q75: looQ75 };
+  return { terms, loo, walk_fwd, naive, beta_se, sign_hold_pct, placebo_med_err, ablation, loo_q25: looQ25, loo_q75: looQ75 };
 }
 
 /** Conditional launch valuation ("If it launches") + conformal P25-P75 band. */
@@ -521,13 +568,15 @@ export function launchValue(p: Protocol, fit: FitParams, asOf: string, q25: numb
   const catInfo = fit.catEff.get(p.category ?? 'Other');
   const catMult = catInfo?.mult ?? 1;
   const base = Math.exp(fit.alpha + fit.beta * Math.log(p.tvl_usd));
-  const g = growthFactor(p.change_7d);
+  const T = fit.terms;
+  const g = T.g ? growthFactor(p.change_7d) : 1;
   const mo = tokenlessMonths(p, asOf);
-  const t = tokenlessFactor(mo);
-  const lv = Math.max(1, Math.round(base * catMult * g * t));
+  const t = T.age ? tokenlessFactor(mo) : 1;
+  const c = T.chains ? chainFactor(p.chains.length) : 1;
+  const lv = Math.max(1, Math.round(base * catMult * g * t * c));
   const lv25 = Math.max(1, Math.round(lv * Math.exp(q25)));
   const lv75 = Math.max(lv, Math.round(lv * Math.exp(q75)));
-  return { lv, lv25, lv75, base: Math.round(base), catMult, catN: catInfo?.n ?? 0, g, mo, t };
+  return { lv, lv25, lv75, base: Math.round(base), catMult, catN: catInfo?.n ?? 0, g, mo, t, c };
 }
 
 // ---- farm plans & economics --------------------------------------------------------------------
@@ -705,8 +754,8 @@ export function buildRadar(s: Snapshot) {
   const cleanLive = allLiveMcap.filter((p) => !derivedProduct(p)).sort((a, b) => a.slug.localeCompare(b.slug));
   const nonDerivedPool = s.protocols.filter((p) => !derivedProduct(p));
 
-  const fit = fitHuberPowerLaw(cleanLive, PARAMS.shrink, true);
-  const cv = validateModel(cleanLive);
+  const cv = validateModel(cleanLive, s.as_of);
+  const fit = fitHuberPowerLaw(cleanLive, cv.terms, s.as_of);
   const logit = fitLaunchOdds(nonDerivedPool, s.as_of);
   const watch = new Set(s.watchlist);
 
@@ -738,7 +787,7 @@ export function buildRadar(s: Snapshot) {
       s: p.slug, n: p.name, c: p.category ?? 'Other', ch: p.chains,
       tvl: p.tvl_usd, d7: p.change_7d, mo: val.mo, ld: p.listed_at !== null ? 1 : 0, w: onWatch,
       lv: val.lv, lv25: val.lv25, lv75: val.lv75, odds,
-      v, v25, v75, base: val.base, f: [val.catMult, val.g, val.t], cn: val.catN,
+      v, v25, v75, base: val.base, f: [val.catMult, val.g, val.t, val.c], cn: val.catN,
       home: fp.home, act_short: fp.act_short, txs: fp.txs, gas_tx: fp.gas_tx,
       slip: fp.slip, days: fp.days, hrs: fp.hrs, e: fp.perK,
       comps: nearestComps(p, cleanLive), plan: fp.plan,
@@ -826,7 +875,9 @@ export function buildRadar(s: Snapshot) {
     cat_logit: Object.fromEntries(logit.catLogit),
     base_logit: logit.baseLogit,
     w: logit.w,
+    terms: cv.terms,
     growth: [PARAMS.growth_lo, PARAMS.growth_hi, PARAMS.growth_exp],
+    chain_exp: PARAMS.chain_exp,
     ramp_months: PARAMS.ramp_months,
   };
 

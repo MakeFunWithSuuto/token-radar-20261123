@@ -46,7 +46,11 @@
       <option value="6-30">6&ndash;30 mo</option>
       <option value="30-999">&gt; 30 mo</option>
     </select>
-    <label class="chk"><input id="watch" type="checkbox"> Watchlist</label>
+    <select id="lane" aria-label="Tier filter">
+      <option value="">All tiers</option>
+      <option value="watch">Watchlist</option>
+      <option value="disc">Discovery</option>
+    </select>
     <label class="chk"><input id="grow" type="checkbox"> 7d &gt; 0</label>
     <div class="spacer"></div>
     <button id="sim-btn" class="btn sim-pill" aria-expanded="false"></button>

@@ -19,11 +19,24 @@
     return r3(Math.max(0.85, 1.15 - (mo - M.ramp_months) * 0.006));
   }
 
-  /** If it launches: exp(alpha + beta ln TVL), the live-token fit, x category multiplier x growth x age. */
+  /** Chain count, relative to one chain: (1 + chains)^0.15 / 2^0.15. */
+  function chainFactor(n, M) { return r3(Math.pow(1 + Math.max(1, n), M.chain_exp) / Math.pow(2, M.chain_exp)); }
+
+  /** The factors of launchValue; a term dropped by the held-out stepwise test (M.terms) is 1. */
+  function factors(r, M) {
+    var T = M.terms;
+    return {
+      cat: T.cat && M.cat_mult[r.c] !== undefined ? M.cat_mult[r.c] : 1,
+      g: T.g ? growthFactor(r.d7, M) : 1,
+      age: T.age ? tokenlessFactor(r.mo, M) : 1,
+      chains: T.chains ? chainFactor(r.ch.length, M) : 1
+    };
+  }
+
+  /** If it launches: exp(alpha + beta ln TVL), the live-token fit, x every kept factor. */
   function launchValue(r, M) {
-    var base = Math.exp(M.alpha + M.beta * Math.log(r.tvl));
-    var cat = M.cat_mult[r.c] !== undefined ? M.cat_mult[r.c] : 1;
-    return Math.max(1, Math.round(base * cat * growthFactor(r.d7, M) * tokenlessFactor(r.mo, M)));
+    var f = factors(r, M);
+    return Math.max(1, Math.round(Math.exp(M.alpha + M.beta * Math.log(r.tvl)) * f.cat * f.g * f.age * f.chains));
   }
 
   /** Logistic odds that a protocol like this carries a token, fitted on every non-derived protocol in the snapshot. */
@@ -47,5 +60,5 @@
     return { ok: ok, n: R.rows.length, bad: bad };
   }
 
-  window.RadarModel = { growthFactor: growthFactor, tokenlessFactor: tokenlessFactor, launchValue: launchValue, launchOdds: launchOdds, impliedValue: impliedValue, audit: audit };
+  window.RadarModel = { growthFactor: growthFactor, tokenlessFactor: tokenlessFactor, chainFactor: chainFactor, factors: factors, launchValue: launchValue, launchOdds: launchOdds, impliedValue: impliedValue, audit: audit };
 })();
