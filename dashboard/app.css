@@ -272,3 +272,10 @@ ol.steps small b { color: var(--ink); font-weight: 700; }
   .kv { grid-template-columns: 1fr 1fr; }
   #detail { width: 100vw; }
 }
+
+.kpis { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.kpi { border: 1px solid var(--line2); border-radius: 6px; padding: 6px 8px; display: flex; flex-direction: column; gap: 1px; }
+.kpi b { font: 700 19px/1.1 var(--mono); color: var(--ink); }
+.kpi span { font: 600 10.5px/1.2 var(--sans); color: var(--ink); }
+.kpi em { font: normal 10px/1.25 var(--mono); color: var(--muted); }
+.cv-tbl.odds { margin-top: 5px; }

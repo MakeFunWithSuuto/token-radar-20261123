@@ -180,22 +180,40 @@
     return Object.keys(lab).filter(function (k) { return T[k]; }).map(function (k) { return ' &times; ' + lab[k]; }).join('');
   }
 
+  /** Four headline numbers a reader needs first: coverage, held-out miss, odds skill and the fitted slope. */
+  function renderKpis() {
+    var F = R.fit, L = R.cv.loo, W = R.cv.walk_fwd, N = R.cv.naive, G = R.logit, a = R.accounting;
+    var tile = function (big, label, sub) { return '<div class="kpi"><b>' + big + '</b><span>' + label + '</span><em>' + sub + '</em></div>'; };
+    return '<div class="card">' +
+      '<div class="card-hd"><h2>At a Glance</h2><span class="tag-sm">' + esc(R.as_of.slice(0, 10)) + '</span></div>' +
+      '<div class="kpis">' +
+      tile(a.ranked_watch + '/' + R.verify.watchlist_total, 'Watchlist ranked', R.verify.rows + ' rows &middot; ' + a.total + '/' + a.total + ' protocols accounted') +
+      tile(L.med_mult_err + '&times; / ' + W.med_mult_err + '&times;', 'Held-out median miss', 'LOO / walk-fwd; naive ' + N.med_mult_err + '&times; / ' + N.wf_med_err + '&times;') +
+      tile(G.brier.toFixed(3), 'Launch-odds Brier', '+' + G.skill_pct.toFixed(1) + '% vs base rate ' + G.base_brier.toFixed(3)) +
+      tile('&beta; ' + F.beta.toFixed(2) + ' &plusmn; ' + F.beta_se.toFixed(2), 'Mcap &prop; TVL<sup>&beta;</sup>', 'n=' + F.n_live + ' live tokens; &beta;&gt;0 in ' + F.sign_hold_pct.toFixed(0) + '% of bootstraps') +
+      '</div>' +
+      '<div class="formula-line"><b>EV</b> = exp(' + F.alpha.toFixed(2) + '+' + F.beta.toFixed(2) + '&middot;ln TVL)' + keptTerms() + ' &times; <b>Odds(TVL, 7d, age, chains, cat)</b></div>' +
+      '</div>';
+  }
+
   /** Out-of-sample stepwise feature ablation (value + odds) right on the main Board. */
   function renderEvidence() {
     var G = R.logit, ab = R.cv.ablation;
     return '<div class="card">' +
-      '<div class="card-hd"><h2>Out-of-Sample Ablation (Value &amp; Odds)</h2><span class="tag-sm">\u03b2 &gt; 0 in ' + R.fit.sign_hold_pct.toFixed(0) + '% of bootstraps</span></div>' +
-      '<table class="cv-tbl"><thead><tr><th>Value Ladder</th><th>LOO</th><th>Walk-Fwd</th><th>Status</th></tr></thead><tbody>' +
+      '<div class="card-hd"><h2>Held-Out Tests: Value &amp; Odds</h2><span class="tag-sm">kept only if no test gets worse</span></div>' +
+      '<table class="cv-tbl"><thead><tr><th>Value term (median miss)</th><th>LOO</th><th>Walk-Fwd</th><th>Status</th></tr></thead><tbody>' +
       ab.map(function (a) {
         var hi = a.kept ? ' class="hi"' : '';
         var cls = a.kept ? '' : ' class="muted"';
         return '<tr' + cls + '><td>' + esc(a.name) + '</td><td' + hi + '>' + a.loo_med + '&times;</td><td' + hi + '>' + a.wf_med + '&times;</td><td class="mono">' + esc(a.note) + '</td></tr>';
       }).join('') +
       '</tbody></table>' +
-      '<div class="acct-meta" style="margin-top:3px">Rule: a term stays only if LOO and walk-fwd median error are both no worse. Dropped value terms still act through the fitted odds.</div>' +
-      '<div class="acct-meta" style="margin-top:3px">Odds 5-fold Brier: base ' + G.base_brier.toFixed(3) + G.ladder.map(function (l, i) {
-        return ' &rarr; ' + (i === G.ladder.length - 1 ? '<b>' : '') + ['+TVL/age', '+chains/7d', '+category'][i] + ' ' + l.brier.toFixed(3) + (i === G.ladder.length - 1 ? ' (+' + G.skill_pct.toFixed(1) + '%)</b>' : '');
-      }).join('') + '</div></div>';
+      '<table class="cv-tbl odds"><thead><tr><th>Odds term (5-fold Brier)</th><th>Brier</th><th>Skill</th><th>Status</th></tr></thead><tbody>' +
+      '<tr class="muted"><td>Base rate (' + (G.base_rate * 100).toFixed(1) + '% carry a token)</td><td>' + G.base_brier.toFixed(3) + '</td><td>0.0%</td><td class="mono">Base</td></tr>' +
+      G.ladder.map(function (l, i) {
+        var prev = i ? G.ladder[i - 1].brier : G.base_brier, ok = l.brier <= prev;
+        return '<tr><td>' + esc(l.name.replace(' (final)', '')) + '</td><td' + (ok ? ' class="hi"' : '') + '>' + l.brier.toFixed(3) + '</td><td>+' + ((1 - l.brier / G.base_brier) * 100).toFixed(1) + '%</td><td class="mono">' + (ok ? 'Kept' : 'Worse') + '</td></tr>';
+      }).join('') + '</tbody></table></div>';
   }
 
   function options(sel, label, values) {
@@ -294,7 +312,7 @@
     var logPos = function (x) { return Math.min(98, Math.max(2, ((Math.log10(Math.max(1, x)) - logMin) / Math.max(0.1, logMax - logMin)) * 100)); };
 
     $('hero').hidden = false;
-    $('hero').innerHTML = renderLedgerCard(sc) + renderFitSvg() + renderEvidence();
+    $('hero').innerHTML = renderLedgerCard(sc) + renderKpis() + renderEvidence();
     $('hero').querySelectorAll('[data-qv]').forEach(function (b) {
       b.onclick = function () { st.v = st.v === b.dataset.qv ? '' : b.dataset.qv; syncControls(); render(); };
     });
@@ -414,7 +432,7 @@
     $('hero').hidden = true;
     $('active-bar').hidden = true;
     var F = R.fit, L = R.cv.loo, W = R.cv.walk_fwd, G = R.logit, P = R.params, E = R.accounting.excluded_detail;
-    $('view').innerHTML = '<div class="prose"><h2>Value Model, Launch Odds &amp; Stepwise Out-of-Sample Ablation</h2>' +
+    $('view').innerHTML = '<div class="prose"><h2>Value Model, Launch Odds &amp; Stepwise Out-of-Sample Ablation</h2>' + renderFitSvg() +
       '<p>Every row is computed deterministically by <code>launchValue()</code> &times; <code>launchOdds()</code> in <code>lib/model.ts</code>. Derived products (' + R.accounting.excluded_derived + ' total: ' + E.lst + ' LST/restaking, ' + E.bridge + ' bridges, ' + E.cex + ' CEX, ' + E.wrapped_name + ' wrapped/versioned names) are set aside.</p>' +
       '<div class="two-col"><div><h3>Stepwise Held-Out Term Selection</h3>' +
       '<table class="mini-tbl"><thead><tr><th>Specification</th><th class="num">LOO Err</th><th class="num">Walk-Fwd</th><th>Status</th></tr></thead><tbody>' +
