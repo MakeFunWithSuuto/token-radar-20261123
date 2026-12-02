@@ -180,19 +180,16 @@
     return Object.keys(lab).filter(function (k) { return T[k]; }).map(function (k) { return ' &times; ' + lab[k]; }).join('');
   }
 
-  /** Four headline numbers a reader needs first: coverage, held-out miss, odds skill and the fitted slope. */
+  /** One-line lead and four headline numbers: coverage, held-out miss, odds skill, calibration. */
   function renderKpis() {
-    var F = R.fit, L = R.cv.loo, W = R.cv.walk_fwd, N = R.cv.naive, G = R.logit, a = R.accounting;
-    var tile = function (big, label, sub) { return '<div class="kpi"><b>' + big + '</b><span>' + label + '</span><em>' + sub + '</em></div>'; };
-    return '<div class="card">' +
-      '<div class="card-hd"><h2>At a Glance</h2><span class="tag-sm">' + esc(R.as_of.slice(0, 10)) + '</span></div>' +
+    var L = R.cv.loo, W = R.cv.walk_fwd, N = R.cv.naive, G = R.logit, a = R.accounting;
+    var tile = function (big, label, sub) { return '<div class="kpi"><b>' + big + '</b><span>' + label + '<em>' + sub + '</em></span></div>'; };
+    return '<p class="lead">Ranks the <b>' + R.verify.rows + '</b> protocols with no token recorded by <b>expected token value</b> = value if a token launches &times; odds it launches, both fitted on the ' + R.fit.n_live + ' protocols whose tokens trade. Every row carries a costed farm plan; open a row for its maths.</p>' +
       '<div class="kpis">' +
-      tile(a.ranked_watch + '/' + R.verify.watchlist_total, 'Watchlist ranked', R.verify.rows + ' rows &middot; ' + a.total + '/' + a.total + ' protocols accounted') +
-      tile(L.med_mult_err + '&times; / ' + W.med_mult_err + '&times;', 'Held-out median miss', 'LOO / walk-fwd; naive ' + N.med_mult_err + '&times; / ' + N.wf_med_err + '&times;') +
-      tile(G.brier.toFixed(3), 'Launch-odds Brier', '+' + G.skill_pct.toFixed(1) + '% vs base rate ' + G.base_brier.toFixed(3)) +
-      tile('&beta; ' + F.beta.toFixed(2) + ' &plusmn; ' + F.beta_se.toFixed(2), 'Mcap &prop; TVL<sup>&beta;</sup>', 'n=' + F.n_live + ' live tokens; &beta;&gt;0 in ' + F.sign_hold_pct.toFixed(0) + '% of bootstraps') +
-      '</div>' +
-      '<div class="formula-line"><b>EV</b> = exp(' + F.alpha.toFixed(2) + '+' + F.beta.toFixed(2) + '&middot;ln TVL)' + keptTerms() + ' &times; <b>Odds(TVL, 7d, age, chains, cat)</b></div>' +
+      tile(a.ranked_watch + '/' + R.verify.watchlist_total, 'watchlist ranked', a.total + '/' + a.total + ' protocols accounted') +
+      tile(L.med_mult_err + '&times; / ' + W.med_mult_err + '&times;', 'held-out median miss', 'leave-one-out / walk-forward; naive ' + N.med_mult_err + '&times; / ' + N.wf_med_err + '&times;') +
+      tile(G.brier.toFixed(3), 'launch-odds Brier', '+' + G.skill_pct.toFixed(1) + '% better than base rate ' + G.base_brier.toFixed(3)) +
+      tile(W.iqr_cov_pct.toFixed(0) + '% / ' + W.p10_90_cov_pct.toFixed(0) + '%', 'band calibration', 'walk-forward actuals inside P25&ndash;75 / P10&ndash;90 (target 50 / 80)') +
       '</div>';
   }
 
@@ -201,7 +198,7 @@
     var G = R.logit, ab = R.cv.ablation;
     return '<div class="card">' +
       '<div class="card-hd"><h2>Held-Out Tests: Value &amp; Odds</h2><span class="tag-sm">kept only if no test gets worse</span></div>' +
-      '<table class="cv-tbl"><thead><tr><th>Value term (median miss)</th><th>LOO</th><th>Walk-Fwd</th><th>Status</th></tr></thead><tbody>' +
+      '<table class="cv-tbl"><thead><tr><th>Value term (median miss)</th><th title="leave-one-out">LOO</th><th title="train on older listings, test on newer">Walk-Fwd</th><th>Status</th></tr></thead><tbody>' +
       ab.map(function (a) {
         var hi = a.kept ? ' class="hi"' : '';
         var cls = a.kept ? '' : ' class="muted"';
@@ -301,7 +298,7 @@
           '<span class="pk-n">' + esc(r.n) + '</span>' +
           '<span class="pk-v up">+' + usd(fm.netHr) + '/h</span>' +
           '<span class="pk-m">#' + r.r + ' &middot; ' + usd(fm.cap) + ' &middot; BE ' + fm.beP.toFixed(0) + '%</span></button>';
-      }).join('') + '</div><span class="picks-note">EV ranks tokens &middot; Net/hr ranks your hours</span></div>';
+      }).join('') + '</div><span class="picks-note">BE = break-even launch odds</span></div>';
   }
 
   function renderBoard() {
@@ -312,7 +309,9 @@
     var logPos = function (x) { return Math.min(98, Math.max(2, ((Math.log10(Math.max(1, x)) - logMin) / Math.max(0.1, logMax - logMin)) * 100)); };
 
     $('hero').hidden = false;
-    $('hero').innerHTML = renderLedgerCard(sc) + renderKpis() + renderEvidence();
+    $('kpi').hidden = false;
+    $('kpi').innerHTML = renderKpis();
+    $('hero').innerHTML = renderLedgerCard(sc) + renderFitSvg() + renderEvidence();
     $('hero').querySelectorAll('[data-qv]').forEach(function (b) {
       b.onclick = function () { st.v = st.v === b.dataset.qv ? '' : b.dataset.qv; syncControls(); render(); };
     });
@@ -430,9 +429,10 @@
 
   function renderModelTab() {
     $('hero').hidden = true;
+    $('kpi').hidden = true;
     $('active-bar').hidden = true;
     var F = R.fit, L = R.cv.loo, W = R.cv.walk_fwd, G = R.logit, P = R.params, E = R.accounting.excluded_detail;
-    $('view').innerHTML = '<div class="prose"><h2>Value Model, Launch Odds &amp; Stepwise Out-of-Sample Ablation</h2>' + renderFitSvg() +
+    $('view').innerHTML = '<div class="prose"><h2>Value Model, Launch Odds &amp; Stepwise Out-of-Sample Ablation</h2>' +
       '<p>Every row is computed deterministically by <code>launchValue()</code> &times; <code>launchOdds()</code> in <code>lib/model.ts</code>. Derived products (' + R.accounting.excluded_derived + ' total: ' + E.lst + ' LST/restaking, ' + E.bridge + ' bridges, ' + E.cex + ' CEX, ' + E.wrapped_name + ' wrapped/versioned names) are set aside.</p>' +
       '<div class="two-col"><div><h3>Stepwise Held-Out Term Selection</h3>' +
       '<table class="mini-tbl"><thead><tr><th>Specification</th><th class="num">LOO Err</th><th class="num">Walk-Fwd</th><th>Status</th></tr></thead><tbody>' +
@@ -460,6 +460,7 @@
 
   function renderLiveTab() {
     $('hero').hidden = true;
+    $('kpi').hidden = true;
     $('active-bar').hidden = true;
     $('view').innerHTML = '<div class="tbl-wrap"><table><thead><tr><th>Live Protocol</th><th>Symbol</th><th>Category</th><th class="num">TVL</th><th class="num">Actual Mcap</th><th class="num">Model Pred</th><th class="num">Mcap/TVL</th></tr></thead><tbody>' +
       R.live.map(function (l) {
@@ -472,6 +473,7 @@
 
   function renderAsideTab() {
     $('hero').hidden = true;
+    $('kpi').hidden = true;
     $('active-bar').hidden = true;
     var labels = { lst: 'Liquid Staking / Restaking', bridge: 'Bridge / Canonical Bridge', cex: 'Centralized Exchange (CEX)', wrapped_name: 'Wrapped / Staked / Versioned' };
     $('view').innerHTML = '<div class="tbl-wrap"><table><thead><tr><th>Protocol</th><th>Category</th><th>Exclusion Rule</th><th class="num">TVL</th></tr></thead><tbody>' +

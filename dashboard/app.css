@@ -273,9 +273,12 @@ ol.steps small b { color: var(--ink); font-weight: 700; }
   #detail { width: 100vw; }
 }
 
-.kpis { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-.kpi { border: 1px solid var(--line2); border-radius: 6px; padding: 6px 8px; display: flex; flex-direction: column; gap: 1px; }
-.kpi b { font: 700 19px/1.1 var(--mono); color: var(--ink); }
+.kpi-row { padding: 8px 22px 0; display: flex; align-items: center; gap: 14px; }
+.kpi-row[hidden] { display: none; }
+.lead { flex: 1.05; margin: 0; font: 13px/1.4 var(--sans); color: var(--ink); }
+.kpis { flex: 2.4; display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.kpi { background: var(--paper); border: 1px solid var(--line); border-radius: var(--r); padding: 5px 10px; display: flex; flex-direction: column; gap: 2px; }
+.kpi b { font: 700 18px/1.1 var(--mono); color: var(--ink); white-space: nowrap; }
 .kpi span { font: 600 10.5px/1.2 var(--sans); color: var(--ink); }
-.kpi em { font: normal 10px/1.25 var(--mono); color: var(--muted); }
+.kpi em { display: block; font: normal 9.5px/1.25 var(--sans); color: var(--muted); }
 .cv-tbl.odds { margin-top: 5px; }
