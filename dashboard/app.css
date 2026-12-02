@@ -186,7 +186,7 @@ nav button.on { background: var(--ink); color: #ffffff; border-color: var(--ink)
 main { padding: 0 22px 18px; }
 .tbl-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--r); background: var(--paper); }
 table { width: 100%; border-collapse: collapse; }
-th, td { padding: 6px 9px; border-bottom: 1px solid var(--line2); text-align: left; }
+th, td { padding: 4px 9px; border-bottom: 1px solid var(--line2); text-align: left; }
 th {
   color: var(--muted); font: 700 10px/1.1 var(--sans); text-transform: uppercase;
   letter-spacing: .05em; cursor: pointer; user-select: none; position: sticky; top: 0;
